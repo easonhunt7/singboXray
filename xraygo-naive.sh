@@ -863,6 +863,7 @@ if [ "$enable_naive" = true ] || [ "$xhttp_use_acme" = true ]; then
                 crond -b 2>/dev/null || true
             fi
         fi
+    fi
 
     if command -v crontab >/dev/null 2>&1; then
         (crontab -l 2>/dev/null | grep -q "acme.sh") || {
