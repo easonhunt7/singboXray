@@ -283,23 +283,24 @@ issue_cf_cert() {
     green "正在为域名 [${domain}] 通过 Cloudflare DNS-01 申请 SSL 证书..."
     export CF_Token="${token}"
     
-    if [ ! -f "$HOME/.acme.sh/acme.sh" ]; then
-    echo "正在安装 acme.sh..."
-    curl -# -L --connect-timeout 20 https://get.acme.sh | sh -s email=admin@${domain} --nocron >/dev/null 2>&1
-fi
-    if [ ! -f "$HOME/.acme.sh/acme.sh" ]; then
+    local acme_home="/root/.acme.sh"
+    if [ ! -f "$acme_home/acme.sh" ]; then
+        echo "正在安装 acme.sh..."
+        curl -# -L --connect-timeout 20 https://get.acme.sh | sh -s email=admin@${domain} --nocron >/dev/null 2>&1
+    fi
+    if [ ! -f "$acme_home/acme.sh" ]; then
         rm -rf /tmp/acme.sh-master
         download_file "/tmp/acme.zip" "https://github.com/acmesh-official/acme.sh/archive/refs/heads/master.zip"
         unzip -qo /tmp/acme.zip -d /tmp/ && rm -f /tmp/acme.zip
-        (cd /tmp/acme.sh-master && ./acme.sh --install --nocron --accountemail "admin@${domain}" >/dev/null 2>&1)
+        (cd /tmp/acme.sh-master && ./acme.sh --install --home "$acme_home" --nocron --accountemail "admin@${domain}" >/dev/null 2>&1)
         rm -rf /tmp/acme.sh-master
     fi
-    if [ ! -f "$HOME/.acme.sh/acme.sh" ]; then
+    if [ ! -f "$acme_home/acme.sh" ]; then
         red "错误：acme.sh 安装失败，请检查网络，稍后再试！"
         exit 1
     fi
     
-    "$HOME/.acme.sh/acme.sh" --set-default-ca --server letsencrypt >/dev/null 2>&1
+    "$acme_home/acme.sh" --set-default-ca --server letsencrypt >/dev/null 2>&1
     "$HOME/.acme.sh/acme.sh" --issue --dns dns_cf -d "${domain}" --force || {
         red "错误：[${domain}] 证书申请失败，请检查 DNS & API 设置；若触发次数限制，请更换域名再试！"
         exit 1
@@ -766,8 +767,12 @@ for p in "$naive_h2_port" "$naive_h3_port" "$xhttp_h2_port" "$xhttp_h3_port" "$r
         ufw allow $p/udp >/dev/null 2>&1
     fi
     if command -v iptables >/dev/null 2>&1; then
-        iptables -I INPUT -p tcp --dport $p -j ACCEPT 2>/dev/null
-        iptables -I INPUT -p udp --dport $p -j ACCEPT 2>/dev/null
+        if iptables -L >/dev/null 2>&1; then
+            iptables -I INPUT -p tcp --dport $p -j ACCEPT 2>/dev/null
+            iptables -I INPUT -p udp --dport $p -j ACCEPT 2>/dev/null
+        else
+            yellow "提示：检测到 iptables 命令但内核模块未加载，已跳过防火墙规则插入（若遇连接失败请检查云服务器安全组）。"
+        fi
     fi
     if command -v ip6tables >/dev/null 2>&1; then
         ip6tables -I INPUT -p tcp --dport $p -j ACCEPT 2>/dev/null
@@ -851,8 +856,11 @@ if [ "$enable_naive" = true ] || [ "$xhttp_use_acme" = true ]; then
             yum install -y cronie >/dev/null 2>&1 || true
         elif command -v apk >/dev/null 2>&1; then
             apk add --no-cache dcron >/dev/null 2>&1 || true
-            rc-update add crond default 2>/dev/null || true
-            rc-service crond start 2>/dev/null || crond 2>/dev/null || true
+            if [ -d /run/openrc ]; then
+                rc-update add crond default 2>/dev/null || true
+                rc-service crond start 2>/dev/null || true
+            else
+                crond -b 2>/dev/null || true
         fi
     fi
 
