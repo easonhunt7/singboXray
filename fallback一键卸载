@@ -1,0 +1,31 @@
+sudo bash -c '
+# 1. 停止后台的 Python 静态网页服务
+pkill -f "http.server 8080"
+
+# 2. 清理伪装网页目录及文件
+rm -rf /var/www/html
+
+# 3. 使用 Python 从 sing-box 配置文件中移除 fallback 回落配置
+python3 -c "
+import json, os
+path = \"/usr/local/singbox_naive/config.json\"
+if os.path.exists(path):
+    with open(path, \"r\") as f:
+        data = json.load(f)
+    modified = False
+    for ib in data.get(\"inbounds\", []):
+        if \"tls\" in ib and \"fallback\" in ib[\"tls\"]:
+            del ib[\"tls\"][\"fallback\"]
+            modified = True
+    if modified:
+        with open(path, \"w\") as f:
+            json.dump(data, f, indent=2)
+        print(\"Fallback config removed successfully.\")
+    else:
+        print(\"No fallback config found in config.json.\")
+"
+
+# 4. 重启 sing-box 进程或服务使更改生效
+systemctl restart sing-box 2>/dev/null || pkill -f sing-box
+print "Uninstallation completed."
+'
